@@ -283,6 +283,11 @@ impl Flow {
             flow.seq = get_u32(transport, 4);
             flow.push = flags & PSH != 0;
         } else if protocol == UDP && with_udp {
+            // The system drops a datagram with a wrong length; merged it would be repaired.
+            if transport.len() < UDP_HEADER || usize::from(get_u16(transport, 4)) != transport.len()
+            {
+                return None;
+            }
             flow.headers += UDP_HEADER;
         } else {
             return None;
@@ -350,7 +355,11 @@ impl<'a> Group<'a> {
             return has_place.then_some(Place::After);
         }
         let options = flow.ip_header + 20..flow.headers;
-        if self.first[options.clone()] != packet[options] {
+        // Unlike the original, but like the kernel: a change of the window must get through.
+        let window = flow.ip_header + 14..flow.ip_header + 16;
+        if self.first[options.clone()] != packet[options]
+            || self.first[window.clone()] != packet[window]
+        {
             return None;
         }
         if flow.seq == own.seq.wrapping_add(self.payload_size as u32) {
@@ -665,6 +674,38 @@ mod tests {
         assert_eq!(sizes(&packets, true), [2, 1, 1]);
         let back = there_and_back(&packets);
         assert!(back.iter().zip(&packets).all(|(a, b)| a[28..] == b[28..]));
+    }
+
+    #[test]
+    fn a_change_of_the_window_gets_through() {
+        let mut packets = run(true, TCP, 4, 1000);
+        for packet in &mut packets[2..] {
+            put_u16(packet, IPV6_HEADER + 14, 7);
+            put_u16(packet, IPV6_HEADER + TCP_CHECKSUM, 0);
+            let pseudo = pseudo_header(TCP, addresses(packet), packet.len() - IPV6_HEADER);
+            let sum = checksum(&packet[IPV6_HEADER..], pseudo);
+            put_u16(packet, IPV6_HEADER + TCP_CHECKSUM, final_checksum(sum, false));
+        }
+        assert_eq!(sizes(&packets, true), [2, 2]);
+        assert_eq!(there_and_back(&packets), packets);
+    }
+
+    #[test]
+    fn a_wrong_udp_length_is_not_repaired() {
+        for is_v6 in [false, true] {
+            let ip = if is_v6 { 40 } else { 20 };
+            let mut packets = run(is_v6, UDP, 3, 100);
+            assert_eq!(sizes(&packets, true), [3]);
+            let packet = &mut packets[1];
+            put_u16(packet, ip + 4, 50);
+            put_u16(packet, ip + UDP_CHECKSUM, 0);
+            let pseudo = pseudo_header(UDP, addresses(packet), packet.len() - ip);
+            let sum = checksum(&packet[ip..], pseudo);
+            put_u16(packet, ip + UDP_CHECKSUM, final_checksum(sum, true));
+            // The one in the middle stays alone.
+            assert_eq!(sizes(&packets, true), [2, 1]);
+            assert_eq!(coalesce(&[&packets[1]], true)[0].first, packets[1]);
+        }
     }
 
     #[test]

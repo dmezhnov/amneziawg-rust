@@ -1,0 +1,113 @@
+name: Publish
+
+# `mise publish <version> <message>` pushes the release commit to `test`. Here it
+# is tested; only a green run fast-forwards `main` to it, tags v<version> and
+# creates the GitHub release with the static binary. A red run leaves `main`
+# untouched.
+on:
+  push:
+    branches:
+      - test
+
+permissions:
+  contents: write
+
+concurrency:
+  group: publish
+  cancel-in-progress: false
+
+env:
+  # The steps install what they need; cargo-fuzz and trunk are not among it.
+  MISE_AUTO_INSTALL: "false"
+
+jobs:
+  publish:
+    name: Test, fast-forward main, release
+    runs-on: ubuntu-26.04
+    timeout-minutes: 45
+    steps:
+      # Pushing through the deploy key, not GITHUB_TOKEN: GitHub refuses a
+      # GITHUB_TOKEN push that brings changes to .github/workflows/.
+      - name: Checkout test branch
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          ref: test
+          ssh-key: ${{ secrets.RELEASE_SSH_KEY }}
+
+      - name: Resolve version
+        id: version
+        run: |
+          version="$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::Cargo.toml must hold a version like 0.2.0, got '${version}'"; exit 1; }
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+          echo "tag=v${version}" >> "$GITHUB_OUTPUT"
+
+      - name: Ensure release tag is new
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          if git ls-remote --exit-code --tags origin "refs/tags/${TAG}"; then
+            echo "::error::Tag ${TAG} already exists. Bump the version before publishing."
+            exit 1
+          fi
+
+      - name: Install awg and awg-quick
+        env:
+          # renovate: datasource=github-release-attachments depName=amnezia-vpn/amneziawg-tools
+          AWG_TOOLS_VERSION: v3.1.20260812
+          AWG_TOOLS_SHA256: 919e9d0a367c7c72f9c16b7d0a9e4840b943628353b2210a33cb4b582785ba56
+        run: |
+          cd "$RUNNER_TEMP"
+          name=ubuntu-22.04-amneziawg-tools
+          curl -fsSLO "https://github.com/amnezia-vpn/amneziawg-tools/releases/download/${AWG_TOOLS_VERSION}/${name}.zip"
+          echo "${AWG_TOOLS_SHA256}  ${name}.zip" | sha256sum -c -
+          unzip -q "${name}.zip"
+          sudo install -m 0755 "${name}/awg" "${name}/awg-quick" /usr/local/bin/
+          awg --version
+
+      # The tests make their interfaces in user namespaces.
+      - name: Allow user namespaces
+        run: |
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          sudo chmod 0666 /dev/net/tun
+
+      - name: Install mise
+        uses: jdx/mise-action@52c224d3fd1306f28093070a2459b5ad26d3fcf7 # v5.8.0
+        with:
+          version: 2026.12.21
+          install_args: rust go bun
+
+      - name: Test
+        run: mise test
+
+      - name: Build the static binary
+        run: |
+          mise run static
+          cp target/x86_64-unknown-linux-musl/release/amneziawg-rust "$RUNNER_TEMP/amneziawg-rust-x86_64-linux-musl"
+          cd "$RUNNER_TEMP"
+          sha256sum amneziawg-rust-x86_64-linux-musl > amneziawg-rust-x86_64-linux-musl.sha256
+
+      # Fast-forward only: if main moved on its own, the push is rejected
+      # instead of silently dropping those commits.
+      - name: Push main and tag
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          git remote set-url origin "git@github.com:${GITHUB_REPOSITORY}.git"
+          git push origin HEAD:refs/heads/main
+          git tag "$TAG"
+          git push origin "$TAG"
+
+      # The release notes are the message of the release commit.
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          git log -1 --format=%B > "$RUNNER_TEMP/notes.md"
+          gh release create "v${VERSION}" \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "amneziawg-rust ${VERSION}" \
+            --notes-file "$RUNNER_TEMP/notes.md" \
+            "$RUNNER_TEMP"/amneziawg-rust-x86_64-linux-musl*

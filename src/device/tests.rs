@@ -393,3 +393,177 @@ fn a_lost_interface_is_reported() {
         side.device.tun.close();
     });
 }
+
+/// Everything somebody with the keys of a peer can send: broken handshakes with
+/// right MACs, sealed nonsense, wrong counters, old packets.
+struct Attacker<'a> {
+    pair: &'a Pair,
+    socket: UdpSocket,
+    old: Vec<Vec<u8>>,
+}
+
+fn change_some_bytes(message: &mut [u8], from: usize) {
+    for _ in 0..random_below(4) {
+        let at = from + random_below((message.len() - from) as u32) as usize;
+        message[at] = random_below(256) as u8;
+    }
+}
+
+impl Attacker<'_> {
+    fn send(&mut self, packet: Vec<u8>) {
+        // Too large ones are refused by the system.
+        let _ = self.socket.send_to(&packet, ("127.0.0.1", self.pair.0[1].port()));
+        self.old.push(packet);
+        if self.old.len() > 1000 {
+            self.old.swap_remove(random_below(1000) as usize);
+        }
+    }
+
+    fn handshake(&self) -> Vec<u8> {
+        let [from, to] = &self.pair.0;
+        let config = to.device.config();
+        let public = public_key(&to.private);
+        let index = to.peer().current_keypair().map_or(0, |keypair| keypair.local_index);
+        let (kind, mut message) = match random_below(4) {
+            0 => {
+                let mut message = vec![0; 92];
+                random_fill(&mut message);
+                message[8..12].copy_from_slice(&index.to_le_bytes());
+                (MessageKind::Response, message)
+            }
+            1 => {
+                let mut message = vec![0; 64];
+                random_fill(&mut message);
+                message[4..8].copy_from_slice(&index.to_le_bytes());
+                (MessageKind::CookieReply, message)
+            }
+            _ => {
+                let mut handshake =
+                    crate::noise::Handshake::new(&from.device.own().identity, public);
+                let initiation = handshake
+                    .create_initiation(&from.device.own().identity, |_| random_below(u32::MAX));
+                (MessageKind::Initiation, initiation.unwrap().to_bytes(0).to_vec())
+            }
+        };
+        message[..4].copy_from_slice(&config.header(kind).pick().to_le_bytes());
+        change_some_bytes(&mut message, 4);
+        if random_below(16) == 0 {
+            // A point of low order.
+            message[8..40].fill(0);
+        }
+        if kind != MessageKind::CookieReply && random_below(8) > 0 {
+            crate::cookie::CookieGenerator::new(&public).add_macs(&mut message, Instant::now());
+        }
+        crate::packet::wrap(&config, kind, &message, random_below(300) as usize)
+    }
+
+    fn transport(&self) -> Option<Vec<u8>> {
+        let [from, to] = &self.pair.0;
+        let keypair = from.peer().current_keypair()?;
+        let mut content = ip_packet(from.ip, to.ip, 20 + random_below(1380) as usize);
+        // Of the kernel's interest: the protocol, the checksums, TCP with options.
+        content[9] = [6, 17, 1][random_below(3) as usize];
+        content[6..8].fill(0);
+        match random_below(4) {
+            0 => content.truncate(random_below(60) as usize),
+            1 => change_some_bytes(&mut content, 0),
+            2 => content[2..4].copy_from_slice(&(random_below(1 << 16) as u16).to_be_bytes()),
+            _ => {}
+        }
+        let config = to.device.config();
+        let headroom = crate::packet::headroom(&config);
+        let mut packet =
+            crate::packet::OutPacket::new([vec![0; headroom], content].concat(), headroom);
+        let next = keypair.send_counter.fetch_add(1, Ordering::Relaxed);
+        packet.counter = match random_below(2000) {
+            0 => u64::MAX - u64::from(random_below(1 << 14)),
+            1..200 => next.saturating_sub(u64::from(random_below(10_000))),
+            _ => next,
+        };
+        let window = packet.wire_size(&config) + random_below(200) as usize;
+        packet.seal(&config, &keypair, window, 1420);
+        Some(packet.buf)
+    }
+
+    fn attack(&mut self) {
+        let packet = match random_below(10) {
+            0 => {
+                let mut packet = vec![0; random_below(1500) as usize];
+                random_fill(&mut packet);
+                Some(packet)
+            }
+            1 if !self.old.is_empty() => {
+                let mut packet = self.old[random_below(self.old.len() as u32) as usize].clone();
+                if !packet.is_empty() && random_below(2) == 0 {
+                    change_some_bytes(&mut packet, 0);
+                    packet.truncate(random_below(packet.len() as u32 + 1) as usize);
+                }
+                Some(packet)
+            }
+            2..5 => Some(self.handshake()),
+            _ => self.transport(),
+        };
+        if let Some(packet) = packet {
+            self.send(packet);
+        }
+    }
+}
+
+/// Longer with `mise run fuzz`.
+#[test]
+fn a_malicious_peer() {
+    static PANICS: AtomicUsize = AtomicUsize::new(0);
+    let show = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        // Not the threads of the tests, which have their names.
+        let current = std::thread::current();
+        let name = current.name().unwrap_or_default();
+        if name.starts_with("udp-")
+            || ["crypto", "handshake", "timers", "tun-reader"].contains(&name)
+        {
+            PANICS.fetch_add(1, Ordering::SeqCst);
+        }
+        show(info);
+    }));
+    let seconds = std::env::var("AWG_FUZZ_SECONDS").map_or(3, |text| text.parse().unwrap());
+    let fast = "rekey_timeout=1\nkeepalive_timeout=1\nrekey_after_time=3\nreject_after_time=6\n";
+    let parameters = [fast.to_owned(), format!("{OBFUSCATED}{fast}")];
+    let start = Instant::now();
+    let mut sent = 0;
+    let mut delivered = 0;
+    for parameters in parameters.iter().cycle() {
+        if start.elapsed() > Duration::from_secs(seconds) && sent > 0 {
+            break;
+        }
+        let pair = &Pair::new(parameters, parameters);
+        assert!(pair.ping(0));
+        let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
+        let mut attacker = Attacker { pair, socket, old: Vec::new() };
+        let [from, to] = &pair.0;
+        for n in 0..20_000 {
+            attacker.attack();
+            sent += 1;
+            if n % 50 == 0 {
+                std::thread::sleep(Duration::from_millis(1));
+                while let Some(packet) = to.host.receive(Duration::ZERO) {
+                    // Whatever gets out is a whole packet from its owner.
+                    let size = u16::from_be_bytes([packet[2], packet[3]]);
+                    assert_eq!((packet[0] >> 4, usize::from(size)), (4, packet.len()));
+                    assert_eq!(packet[12..16], from.ip);
+                    delivered += 1;
+                }
+            }
+            if n % 5000 == 0 {
+                let until = if random_below(2) == 0 { u64::MAX } else { 0 };
+                to.device.under_load_until.store(until, Ordering::Relaxed);
+                to.device.send_initiation(&to.peer(), false);
+            }
+        }
+        to.device.under_load_until.store(0, Ordering::Relaxed);
+        let works = || pair.ping(0) && pair.ping(1);
+        assert!(works() || works(), "no traffic after the attack");
+        assert_eq!(PANICS.load(Ordering::SeqCst), 0);
+    }
+    assert!(delivered > sent / 20, "{delivered} of {sent} were let through: no real attack");
+    println!("{sent} packets sent, {delivered} let through");
+}

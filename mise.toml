@@ -1,6 +1,10 @@
 [tools]
+actionlint = "1.7.12"
+shellcheck = "0.12.0"
 bun = "1.4.4"
 go = "1.27.4"
+"cargo:cargo-fuzz" = "0.13.2"
+"npm:@trunkio/launcher" = "1.3.4"
 
 [tools.rust]
 version = "1.101.0"
@@ -84,20 +88,203 @@ const test = await Bun.$`cargo test --locked --test linux bench -- --ignored --n
 process.exit(test.exitCode);
 '''
 
-[tasks.lint]
-description = "Run all linters: clippy with warnings as errors, and the format check"
+[tasks.fuzz]
+description = "Look for input that breaks the daemon: libFuzzer on the parsers, and a malicious peer against a running device"
+usage = 'flag "--seconds <n>" default="60" help="How long, all targets at the same time"'
 dir = "{{config_root}}"
 shell = "bun -e"
 run = '''
-const clippy = await Bun.$`cargo clippy --locked --all-targets -- -D warnings`.nothrow();
-const format = await Bun.$`cargo fmt --check`.nothrow();
-process.exit(clippy.exitCode || format.exitCode);
+const seconds = Bun.env.usage_seconds;
+const targets = (await Bun.$`cargo fuzz list`.text()).trim().split("\n");
+await Bun.$`cargo fuzz build -s none`;
+// libFuzzer is C++, and its library is not in a standard place everywhere.
+const library = (await Bun.$`g++ -print-file-name=libstdc++.so.6`.text()).trim();
+const path = [library.slice(0, library.lastIndexOf("/")), Bun.env.LD_LIBRARY_PATH].filter(Boolean).join(":");
+const fuzz = targets.map(async (target) => {
+  const env = { ...Bun.env, LD_LIBRARY_PATH: path };
+  const run = await Bun.$`cargo fuzz run -s none ${target} -- -max_total_time=${seconds} -max_len=2048 -print_final_stats=1`.env(env).nothrow().quiet();
+  const lines = run.stderr.toString().trim().split("\n");
+  return { name: target, code: run.exitCode, text: lines.filter((l) => run.exitCode || /DONE|number_of_executed/.test(l)).slice(-60).join("\n") };
+});
+const peer = (async () => {
+  const run = await Bun.$`cargo test --locked --lib a_malicious_peer -- --nocapture`.env({ ...Bun.env, AWG_FUZZ_SECONDS: seconds }).nothrow().quiet();
+  return { name: "malicious peer", code: run.exitCode, text: (run.exitCode ? run.stderr.toString() : "") + run.stdout.toString().trim() };
+})();
+const results = await Promise.all([...fuzz, peer]);
+for (const { name, code, text } of results) console.log(`== ${name}: ${code ? "FAILED" : "ok"}\n${text}`);
+process.exit(results.some((r) => r.code) ? 1 : 0);
+'''
+
+[tasks.soak]
+description = "Let the static binary run for long in a container against amneziawg-go, both in the image of Amnezia; no port is open to the outside"
+usage = '''
+flag "--host <host>" help="Where docker runs, by ssh; default this machine"
+cmd "start" help="Build, replace the containers and start" {
+  flag "--pause <seconds>" default="10" help="Between the transfers of 4 MB each way"
+}
+cmd "report" help="Memory, processor time and errors so far; fails when there are errors"
+cmd "stop" help="Remove the containers and their network"
+'''
+dir = "{{config_root}}"
+shell = "bun -e"
+run = '''
+const image = "amneziavpn/amneziawg-go:3.1.20260814@sha256:4450928744b051589bb3ba5cf6dd0cd8d7dc470b9432dc32d03d5ff5ede11b7a";
+const host = Bun.env.usage_host;
+const env = host ? { ...Bun.env, DOCKER_HOST: "ssh://" + host } : Bun.env;
+const docker = async (...args) => {
+  const run = await Bun.$`docker ${args}`.env(env).nothrow().quiet();
+  if (run.exitCode !== 0) throw new Error("docker " + args.join(" ") + ": " + run.stderr.toString().trim());
+  return run.stdout.toString();
+};
+const network = "awg-soak";
+const nodes = [
+  { name: "awg-soak-server", daemon: "amneziawg-rust", ip: "10.77.0.1", other: 1 },
+  { name: "awg-soak-client", daemon: "amneziawg-go", ip: "10.77.0.2", other: 0 },
+];
+
+async function stop() {
+  for (const { name } of nodes) {
+    if (await docker("ps", "-aq", "--filter", `name=^${name}$`)) await docker("rm", "-f", name);
+  }
+  if (await docker("network", "ls", "-q", "--filter", `name=^${network}$`)) await docker("network", "rm", network);
+}
+
+async function start() {
+  await Bun.$`mise run static`;
+  await stop();
+  const words = (await docker("run", "--rm", "--entrypoint", "sh", image, "-c",
+    "for i in 1 2; do k=$(awg genkey); echo $k; echo $k | awg pubkey; done; awg genkey")).trim().split("\n");
+  if (words.length !== 5) throw new Error("no keys from the image");
+  const keys = [words.slice(0, 2), words.slice(2, 4)];
+  const common = `HeaderProtectionKey = ${words[4]}
+S1 = 77\nS2 = 33\nS3 = 45\nS4 = 12\nH1 = 1\nH2 = 2\nH3 = 3\nH4 = 4
+ContentPaddingAddition = 10-100\nRekeyAfterTime = 100-120\nRekeyTimeout = 3-7\nRejectAfterTime = 150-180
+KeepaliveTimeout = 5-15\nMaxHandshakeAttempts = 15-20\nRandomTrailers = on\nDisableCookies = on`;
+  const folder = process.cwd() + "/target/soak";
+  await Bun.$`rm -rf ${folder} && mkdir -p ${folder}`;
+  const data = new Uint8Array(4 << 20);
+  for (let i = 0; i < data.length; i += 65536) crypto.getRandomValues(data.subarray(i, i + 65536));
+  await docker("network", "create", "--internal", network);
+  for (const [i, node] of nodes.entries()) {
+    const local = `${folder}/${node.name}`;
+    const endpoint = i === 1 ? `Endpoint = ${nodes[0].name}:7000\n` : "";
+    await Bun.write(`${local}/awg0.conf`, `[Interface]\nPrivateKey = ${keys[i][0]}\nAddress = ${node.ip}/24\nListenPort = 7000\n${common}\n[Peer]\nPublicKey = ${keys[1 - i][1]}\nAllowedIPs = ${nodes[node.other].ip}/32\n${endpoint}`);
+    await Bun.write(`${local}/data`, data);
+    await Bun.$`cp tests/soak/node.sh ${local}/node.sh`;
+    await docker("create", "--name", node.name, "--network", network, "--cap-add", "NET_ADMIN", "--device", "/dev/net/tun", "--tmpfs", "/sys/module",
+      "--memory", "256m", "--cpus", "0.5", "--log-driver", "json-file", "--log-opt", "max-size=20m", "-e", "DAEMON=" + node.daemon, "-e", "OTHER=" + nodes[node.other].ip,
+      "-e", "PAUSE=" + Bun.env.usage_pause, "--entrypoint", "/soak/node.sh", image);
+    await docker("cp", local, node.name + ":/soak");
+    await docker("cp", "target/x86_64-unknown-linux-musl/release/amneziawg-rust", node.name + ":/usr/bin/amneziawg-rust");
+  }
+  for (const { name } of nodes) await docker("start", name);
+  console.log("started" + (host ? " on " + host : ""));
+}
+
+async function report() {
+  let failed = false;
+  for (const { name, daemon } of nodes) {
+    const { State: state } = JSON.parse(await docker("inspect", name))[0];
+    const log = (await docker("logs", name)).trim().split("\n");
+    const rows = log.filter((l) => l.startsWith("time=") && l.includes("rss=")).map((l) =>
+      Object.fromEntries(l.split(" ").map((w) => { const [k, v] = w.split("="); return [k, Number(v)]; })));
+    console.log(`${name} (${daemon}): ${state.Status}, exit code ${state.ExitCode}, out of memory: ${state.OOMKilled}`);
+    if (!state.Running) failed = true;
+    if (rows.length < 2) { console.log(log.slice(-15).join("\n")); failed = true; continue; }
+    const [first, last] = [rows[0], rows.at(-1)];
+    const seconds = last.time - first.time;
+    // A tenth of the run at each end, so that one moment does not decide.
+    const part = Math.max(1, Math.floor(rows.length / 10));
+    const median = (list) => list.map((r) => r.rss).sort((a, b) => a - b)[Math.floor(list.length / 2)];
+    console.log(`  ${(seconds / 3600).toFixed(2)} h, RSS ${median(rows.slice(0, part))} KB at first, ${median(rows.slice(-part))} KB now, ${Math.max(...rows.map((r) => r.rss))} KB at most`);
+    console.log(`  threads ${first.threads} -> ${last.threads}, files ${first.files} -> ${last.files}, processor ${((last.cpu - first.cpu) / seconds).toFixed(2)}%`);
+    console.log(`  transfers ${last.good} good, ${last.bad} bad, pings lost ${last.lost}`);
+    if (last.bad) failed = true;
+  }
+  process.exit(failed ? 1 : 0);
+}
+
+const command = Bun.env.usage_cmd;
+if (command === "start") await start();
+else if (command === "report") await report();
+else if (command === "stop") await stop();
+else throw new Error("one of: start, report, stop; see mise run soak --help");
+'''
+
+[tasks.lint]
+description = "Run all linters: clippy with warnings as errors, the format check, actionlint, trunk for the other files"
+dir = "{{config_root}}"
+shell = "bun -e"
+run = '''
+const results = [
+  await Bun.$`cargo clippy --locked --all-targets -- -D warnings`.nothrow(),
+  await Bun.$`cargo clippy --locked --manifest-path fuzz/Cargo.toml -- -D warnings`.nothrow(),
+  await Bun.$`cargo fmt --check`.nothrow(),
+  await Bun.$`cargo fmt --check --manifest-path fuzz/Cargo.toml`.nothrow(),
+  await Bun.$`actionlint`.nothrow(),
+  // Without --no-fix trunk rewrites the files when there is no terminal.
+  await Bun.$`trunk check --all --no-fix --no-progress`.nothrow(),
+];
+process.exit(results.some((result) => result.exitCode) ? 1 : 0);
 '''
 
 [tasks.format]
-description = "Format the code"
+description = "Run all formatters: rustfmt, trunk for the other files"
 dir = "{{config_root}}"
 shell = "bun -e"
 run = '''
-process.exit((await Bun.$`cargo fmt`.nothrow()).exitCode);
+const results = [
+  await Bun.$`cargo fmt`.nothrow(),
+  await Bun.$`cargo fmt --manifest-path fuzz/Cargo.toml`.nothrow(),
+  await Bun.$`trunk fmt --all --no-progress`.nothrow(),
+];
+process.exit(results.some((result) => result.exitCode) ? 1 : 0);
+'''
+
+[tasks.publish]
+description = "Set the version, commit everything, push to test and stream the CI run (mise test -> fast-forward main -> tag v<version> -> GitHub release), then fetch origin"
+dir = "{{config_root}}"
+usage = '''
+arg "<version>" help="New version for Cargo.toml, e.g. 0.2.0; the release tag is v<version>"
+arg "<message>" help="Message of the release commit; it also becomes the release notes"
+'''
+shell = "bun -e"
+run = '''
+const version = Bun.env.usage_version ?? "", message = Bun.env.usage_message ?? "";
+if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error(`version must look like 0.2.0, got "${version}"`);
+if (!message.trim()) throw new Error("the commit message is empty");
+const tags = await Bun.$`git ls-remote --tags origin refs/tags/v${version}`.quiet().nothrow();
+if (tags.exitCode !== 0) throw new Error(`git ls-remote failed: ${tags.stderr.toString().trim()}`);
+if (tags.text().trim()) throw new Error(`tag v${version} already exists on origin; pick a new version`);
+
+const manifest = await Bun.file("Cargo.toml").text();
+await Bun.write("Cargo.toml", manifest.replace(/^version = ".*"$/m, `version = "${version}"`));
+// Only our own version changes in the lock files.
+await Bun.$`cargo update --offline --workspace`;
+await Bun.$`cargo update --offline --manifest-path fuzz/Cargo.toml amneziawg-rust`;
+// The same checks CI runs: a failure here costs a minute, not a CI round trip.
+for (const task of ["lint", "test"]) {
+  const run = await Bun.$`mise run ${task}`.nothrow();
+  if (run.exitCode !== 0) throw new Error(`mise ${task} failed (exit ${run.exitCode}); nothing was committed`);
+}
+for (const step of [Bun.$`git add -A`, Bun.$`git commit -q -m ${message}`, Bun.$`git push -q origin HEAD:refs/heads/test --force-with-lease`]) {
+  const out = await step.quiet().nothrow();
+  if (out.exitCode !== 0) throw new Error(`git failed (exit ${out.exitCode}): ${out.stderr.toString().trim()}`);
+}
+
+// Match the run by the pushed SHA, not "latest"; it takes a few seconds to register.
+const sha = (await Bun.$`git rev-parse HEAD`.text()).trim();
+let runId = "";
+for (let i = 0; i < 10 && !runId; i++) {
+  await Bun.sleep(3000);
+  const runs = await Bun.$`gh run list --branch test --limit 10 --json databaseId,headSha`.quiet().nothrow();
+  if (runs.exitCode !== 0) throw new Error(`gh run list failed: ${runs.stderr.toString().trim()}`);
+  runId = String(runs.json().find((r) => r.headSha === sha)?.databaseId ?? "");
+}
+if (!runId) throw new Error(`no Publish run for ${sha} after 30 s; check GitHub Actions: gh run list --branch test`);
+const watch = await Bun.$`gh run watch ${runId} --exit-status`.nothrow();
+if (watch.exitCode !== 0) throw new Error(`Publish run ${runId} failed; main is untouched: gh run view ${runId} --log-failed`);
+const fetch = await Bun.$`git fetch -q origin`.quiet().nothrow();
+if (fetch.exitCode !== 0) throw new Error(`git fetch failed: ${fetch.stderr.toString().trim()}`);
+console.log(`released v${version}`);
 '''

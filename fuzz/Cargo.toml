@@ -1,0 +1,42 @@
+[package]
+name = "amneziawg-rust-fuzz"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[workspace]
+
+[dependencies]
+amneziawg-rust = { path = ".." }
+libfuzzer-sys = "=0.4.13"
+
+[[bin]]
+name = "offload"
+path = "fuzz_targets/offload.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "tun_read"
+path = "fuzz_targets/tun_read.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "packet"
+path = "fuzz_targets/packet.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "uapi"
+path = "fuzz_targets/uapi.rs"
+test = false
+doc = false
+bench = false

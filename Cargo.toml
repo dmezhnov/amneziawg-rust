@@ -13,6 +13,8 @@ name = "amneziawg"
 [profile.release]
 lto = "fat"
 codegen-units = 1
+# As in Go: a daemon with a dead thread and poisoned locks would only look alive.
+panic = "abort"
 
 # The tests push a lot of data; the overflow checks stay on.
 [profile.test]
