@@ -16,6 +16,8 @@ const PARAMETERS: &str = "Jc = 4\nJmin = 10\nJmax = 50\nS1 = 15\nS2 = 18\nS3 = 2
 fn foreground(interface: &str) -> Child {
     let child = Command::new(DAEMON).args(["-f", interface]).spawn().unwrap();
     wait_for("the socket", || Path::new(&socket(interface)).exists());
+    // The answer comes once it is ready for signals and watches its socket.
+    run("awg", &["show", interface]);
     child
 }
 

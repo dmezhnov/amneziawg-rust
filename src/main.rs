@@ -12,6 +12,7 @@ use std::io;
 use std::os::fd::{AsFd, AsRawFd, FromRawFd, OwnedFd, RawFd};
 use std::os::unix::net::UnixListener;
 use std::os::unix::process::CommandExt;
+use std::path::PathBuf;
 use std::process::{Command, ExitCode, Stdio};
 use std::sync::Arc;
 use std::sync::mpsc::channel;
@@ -75,8 +76,20 @@ fn inherited(name: &str) -> io::Result<Option<OwnedFd>> {
     Ok(Some(unsafe { OwnedFd::from_raw_fd(fd) }))
 }
 
+/// Removes the file of our socket when the daemon fails before it serves it.
+struct SocketFile(PathBuf);
+
+impl Drop for SocketFile {
+    fn drop(&mut self) {
+        // It may already be gone.
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
 fn start(interface: &str, foreground: bool, level: Level) -> Result<(), (Log, String)> {
     let new_log = |name: &str| Log::new(level, format!("({name}) "));
+    // Made by the process that started us in the background.
+    let inherited_file = std::env::var_os(CONTROL_FD).map(|_| SocketFile(socket_path(interface)));
     let tun = inherited(TUN_FD).and_then(|fd| match fd {
         Some(fd) => LinuxTun::from_fd(fd, DEFAULT_MTU),
         None => LinuxTun::create(interface, DEFAULT_MTU),
@@ -93,8 +106,13 @@ fn start(interface: &str, foreground: bool, level: Level) -> Result<(), (Log, St
         Some(fd) => UnixListener::from(fd),
         None => listen(&path).map_err(fail("UAPI listen error"))?,
     };
+    std::mem::forget(inherited_file);
+    let file = SocketFile(path.clone());
     if !foreground {
-        return continue_in_background(&tun, &listener, level).map_err(fail("Failed to daemonize"));
+        continue_in_background(&tun, &listener, level).map_err(fail("Failed to daemonize"))?;
+        // It belongs to the other process now.
+        std::mem::forget(file);
+        return Ok(());
     }
 
     // Before the first thread, so that all of them inherit it.
@@ -131,8 +149,8 @@ fn start(interface: &str, foreground: bool, level: Level) -> Result<(), (Log, St
     let reason = end.recv().unwrap_or_default();
     log.verbose(format_args!("Shutting down: {reason}"));
     control.close();
-    // The process may end before the thread lets go of the socket.
-    let _ = std::fs::remove_file(socket_path(interface));
+    // Now, not at the end: by then it may be that of the next daemon.
+    drop(file);
     device.close();
     Ok(())
 }

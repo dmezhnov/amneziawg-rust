@@ -44,7 +44,7 @@ fn bind(path: &Path) -> io::Result<UnixListener> {
     UnixListener::bind(path)
 }
 
-/// The socket at `path` and a watch over its file.
+/// The socket at `path` and a watch over its directory.
 pub struct Control {
     listener: UnixListener,
     path: PathBuf,
@@ -56,13 +56,15 @@ impl Control {
     pub fn new(listener: UnixListener, path: PathBuf) -> io::Result<Self> {
         // `accept` must not wait for a client that has given up.
         listener.set_nonblocking(true)?;
-        let name = std::ffi::CString::new(path.as_os_str().as_bytes())?;
+        let directory = path.parent().unwrap_or(Path::new("/"));
+        let name = std::ffi::CString::new(directory.as_os_str().as_bytes())?;
         // SAFETY: the name is a C string; the new descriptor has no other owner.
         let changes = unsafe {
             let changes = check(libc::inotify_init1(libc::IN_CLOEXEC | libc::IN_NONBLOCK))?;
             let changes = OwnedFd::from_raw_fd(changes);
-            // Unlinking an open file changes its attributes, the number of links.
-            let events = libc::IN_ATTRIB | libc::IN_DELETE_SELF;
+            // Not the file itself: the kernel reports that its number of links has
+            // changed shortly before its name is gone, and nothing after that.
+            let events = libc::IN_DELETE | libc::IN_MOVED_FROM | libc::IN_DELETE_SELF;
             check(libc::inotify_add_watch(changes.as_raw_fd(), name.as_ptr(), events))?;
             changes
         };
@@ -117,13 +119,6 @@ impl Control {
 
     pub fn close(&self) {
         self.stop.stop();
-    }
-}
-
-impl Drop for Control {
-    fn drop(&mut self) {
-        // It may already be gone.
-        let _ = fs::remove_file(&self.path);
     }
 }
 
