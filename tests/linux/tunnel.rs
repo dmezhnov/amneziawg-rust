@@ -1,59 +1,19 @@
 //! Two devices with real interfaces, each in a network namespace of its own:
 //! the TCP of the kernel talks through them.
 
-mod common;
-
-use amneziawg::crypto::{new_private_key, public_key, random_fill};
+use crate::common::{Namespace, TIMEOUT, in_namespace, run, transfer, wait_for};
+use amneziawg::crypto::{new_private_key, public_key};
 use amneziawg::device::Device;
 use amneziawg::hex;
 use amneziawg::log::{Level, Log};
 use amneziawg::tun::{Event, LinuxTun, Tun};
-use common::{in_namespace, run};
-use std::io::{Read, Write};
-use std::net::{SocketAddr, TcpListener, TcpStream, UdpSocket};
+use std::net::{SocketAddr, UdpSocket};
 use std::sync::Arc;
-use std::sync::mpsc::{Sender, channel};
-use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-const TIMEOUT: Duration = Duration::from_secs(10);
 const OBFUSCATED: &str = "s1=15\ns2=18\ns3=20\ns4=25\nh1=123456-123500\nh2=67543-67550\n\
     h3=123123-123200\nh4=32345-32350\nrandom_trailers=1\n\
     header_protection_key=5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c\n";
-
-type Task = Box<dyn FnOnce() + Send>;
-
-/// A thread in its own network namespace, which lives as long as this.
-struct Namespace {
-    tasks: Option<Sender<Task>>,
-    thread: Option<JoinHandle<()>>,
-}
-
-impl Namespace {
-    fn new() -> Self {
-        let (tasks, receiver) = channel::<Task>();
-        let thread = std::thread::spawn(move || {
-            // SAFETY: no pointers; only this thread moves.
-            assert_eq!(unsafe { libc::unshare(libc::CLONE_NEWNET) }, 0);
-            receiver.iter().for_each(|task| task());
-        });
-        Self { tasks: Some(tasks), thread: Some(thread) }
-    }
-
-    fn call<T: Send + 'static>(&self, task: impl FnOnce() -> T + Send + 'static) -> T {
-        let (sender, result) = channel();
-        let task = Box::new(move || sender.send(task()).unwrap());
-        self.tasks.as_ref().unwrap().send(task).unwrap();
-        result.recv().expect("the task has panicked")
-    }
-}
-
-impl Drop for Namespace {
-    fn drop(&mut self) {
-        self.tasks.take();
-        let _ = self.thread.take().unwrap().join();
-    }
-}
 
 struct Side {
     namespace: Namespace,
@@ -63,14 +23,6 @@ struct Side {
 impl Drop for Side {
     fn drop(&mut self) {
         self.device.close();
-    }
-}
-
-fn wait_for(what: &str, condition: impl Fn() -> bool) {
-    let start = Instant::now();
-    while !condition() {
-        assert!(start.elapsed() < TIMEOUT, "{what}");
-        std::thread::sleep(Duration::from_millis(10));
     }
 }
 
@@ -118,40 +70,16 @@ fn tunnel(parameters: &str) -> [Side; 2] {
     sides
 }
 
-/// Sends `size` bytes from one side to the other and compares them.
-fn transfer(from: &Side, to: &Side, ip: &str, size: usize) -> Duration {
-    let addr = SocketAddr::new(ip.parse().unwrap(), 5000);
-    let listener = to.namespace.call(move || TcpListener::bind(addr).unwrap());
-    let mut stream =
-        from.namespace.call(move || TcpStream::connect_timeout(&addr, TIMEOUT).unwrap());
-    let (mut other, _) = listener.accept().unwrap();
-    other.set_read_timeout(Some(TIMEOUT)).unwrap();
-    stream.set_write_timeout(Some(TIMEOUT)).unwrap();
-    let mut data = vec![0; size];
-    random_fill(&mut data);
-    let start = Instant::now();
-    std::thread::scope(|scope| {
-        scope.spawn(|| {
-            stream.write_all(&data).unwrap();
-            stream.shutdown(std::net::Shutdown::Write).unwrap();
-        });
-        let mut got = Vec::new();
-        other.read_to_end(&mut got).unwrap();
-        assert!(got == data, "{} of {size} bytes, or others", got.len());
-    });
-    start.elapsed()
-}
-
 #[test]
 fn tcp_through_the_tunnel() {
-    if !in_namespace("tcp_through_the_tunnel") {
+    if !in_namespace("tunnel::tcp_through_the_tunnel") {
         return;
     }
     const SIZE: usize = 50 << 20;
     for parameters in ["", OBFUSCATED] {
         let [a, b] = &tunnel(parameters);
         for (from, to, ip) in [(a, b, "10.7.0.2"), (b, a, "10.7.0.1"), (a, b, "fd07::2")] {
-            let time = transfer(from, to, ip, SIZE);
+            let time = transfer(&from.namespace, &to.namespace, ip, SIZE);
             let speed = SIZE as f64 * 8.0 / 1e9 / time.as_secs_f64();
             println!("to {ip}: {speed:.1} Gbit/s");
         }
@@ -181,7 +109,7 @@ fn tcp_through_the_tunnel() {
 
 #[test]
 fn datagrams_through_the_tunnel() {
-    if !in_namespace("datagrams_through_the_tunnel") {
+    if !in_namespace("tunnel::datagrams_through_the_tunnel") {
         return;
     }
     let [a, b] = &tunnel(OBFUSCATED);
@@ -223,7 +151,7 @@ fn datagrams_through_the_tunnel() {
 
 #[test]
 fn events_of_the_interface() {
-    if !in_namespace("events_of_the_interface") {
+    if !in_namespace("tunnel::events_of_the_interface") {
         return;
     }
     let tun = LinuxTun::create("test", 1400).unwrap();
@@ -253,7 +181,7 @@ fn events_of_the_interface() {
 
 #[test]
 fn a_deleted_interface_ends_the_device() {
-    if !in_namespace("a_deleted_interface_ends_the_device") {
+    if !in_namespace("tunnel::a_deleted_interface_ends_the_device") {
         return;
     }
     let tun = LinuxTun::create("test", 1400).unwrap();
@@ -269,7 +197,7 @@ fn a_deleted_interface_ends_the_device() {
 
 #[test]
 fn a_new_route_changes_the_source() {
-    if !in_namespace("a_new_route_changes_the_source") {
+    if !in_namespace("tunnel::a_new_route_changes_the_source") {
         return;
     }
     // Two ways to the peer, which is a plain socket in another namespace.

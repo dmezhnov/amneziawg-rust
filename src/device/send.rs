@@ -167,7 +167,13 @@ impl Device {
         };
         let endpoint = *peer.endpoint.lock().unwrap();
         let endpoint = endpoint.ok_or_else(|| io::Error::other("no known endpoint for peer"))?;
-        bind.send(packets, &endpoint)?;
+        if let Err(e) = bind.send(packets, &endpoint) {
+            // Our address may be gone; what the error is then depends on the kernel.
+            if endpoint.source.is_none() || bind.send(packets, &endpoint.addr.into()).is_err() {
+                return Err(e);
+            }
+            peer.forget_source();
+        }
         let size: usize = packets.iter().map(|packet| packet.len()).sum();
         peer.tx_bytes.fetch_add(size as u64, Ordering::Relaxed);
         Ok(())

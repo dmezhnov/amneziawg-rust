@@ -1,5 +1,6 @@
 [tools]
 bun = "1.4.4"
+go = "1.27.4"
 
 [tools.rust]
 version = "1.101.0"
@@ -13,7 +14,33 @@ description = "Run all tests"
 dir = "{{config_root}}"
 shell = "bun -e"
 run = '''
-process.exit((await Bun.$`cargo test --locked`.nothrow()).exitCode);
+const own = await Bun.$`cargo test --locked`.nothrow();
+const interop = await Bun.$`mise run interop`.nothrow();
+process.exit(own.exitCode || interop.exitCode);
+'''
+
+[tasks.interop]
+description = "Test the daemon against amneziawg-go, which is built from its source first"
+dir = "{{config_root}}"
+shell = "bun -e"
+run = '''
+// The one on the server and the one this port is based on.
+const versions = {
+  "v3.1.20260814": "1b86b2ae0e493e7ea93f8c1a0f0cb6735b1551f1",
+  "v3.1.20261221": "1015ffbe5c7c17b1911521bdd9c8f63b8bfc5c11",
+};
+const root = process.cwd() + "/target/interop";
+for (const [tag, commit] of Object.entries(versions)) {
+  const binary = `${root}/${tag}`;
+  if (await Bun.file(binary).exists()) continue;
+  const source = `${root}/source-${tag}`;
+  await Bun.$`rm -rf ${source} && git -c advice.detachedHead=false clone -q --depth 1 -b ${tag} https://github.com/amnezia-vpn/amneziawg-go ${source}`;
+  const got = (await Bun.$`git -C ${source} rev-parse HEAD`.text()).trim();
+  if (got !== commit) throw new Error(`${tag} is ${got}, not ${commit}`);
+  await Bun.$`go build -o ${binary} .`.cwd(source).env({ ...Bun.env, CGO_ENABLED: "0", GOTOOLCHAIN: "local" });
+}
+const test = await Bun.$`cargo test --locked --test linux interop -- --ignored`.env({ ...Bun.env, AWG_GO_DIRECTORY: root }).nothrow();
+process.exit(test.exitCode);
 '''
 
 [tasks.lint]

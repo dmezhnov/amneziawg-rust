@@ -5,8 +5,8 @@ the userspace AmneziaWG daemon, for Linux. It is not affiliated with or endorsed
 by Amnezia or the WireGuard project.
 
 **Work in progress.** The daemon runs and works with the unmodified `awg` and
-`awg-quick`, but it has not yet been tested against the original, measured or
-audited.
+`awg-quick`, and with the original in both roles, but it has not yet been
+measured, run for long or audited.
 
 Based on amneziawg-go v3.1.20261221.
 
@@ -26,7 +26,14 @@ the background; with `-f` it stays in the foreground. `LOG_LEVEL` is `verbose`,
 ## Development
 
 The tests need `awg`, `awg-quick`, `ip`, `ping` and unprivileged user namespaces:
-they make their interfaces in namespaces of their own.
+they make their interfaces in namespaces of their own. `mise run interop`, a part of
+`mise test`, builds two versions of amneziawg-go and connects them with this one.
+
+A static binary, with the C compiler of the system for the assembly in `ring`:
+
+```sh
+CC_x86_64_unknown_linux_musl=gcc cargo build --release --target x86_64-unknown-linux-musl
+```
 
 ```sh
 mise install

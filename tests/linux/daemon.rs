@@ -1,90 +1,17 @@
 //! The daemon as `awg` and `awg-quick` see it. Both must be installed.
 
-mod common;
-
-use common::{in_namespace, run};
+use crate::common::{DAEMON, TIMEOUT, enter, has_link, new_keys, run, socket, wait_for, write};
 use std::fmt::Write as _;
 use std::io::{Read, Write as _};
 use std::os::unix::net::UnixStream;
 use std::path::Path;
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Command};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
-
-const DAEMON: &str = env!("CARGO_BIN_EXE_amneziawg-rust");
-const TIMEOUT: Duration = Duration::from_secs(10);
 
 /// Every parameter of version 3.1 that `awg` knows about.
 const PARAMETERS: &str = "Jc = 4\nJmin = 10\nJmax = 50\nS1 = 15\nS2 = 18\nS3 = 20\nS4 = 25\n\
     H1 = 123456-123500\nH2 = 67543-67550\nH3 = 123123-123200\nH4 = 32345-32350\n";
-
-fn wait_for(what: &str, condition: impl Fn() -> bool) {
-    let start = Instant::now();
-    while !condition() {
-        assert!(start.elapsed() < TIMEOUT, "{what}");
-        std::thread::sleep(Duration::from_millis(10));
-    }
-}
-
-fn socket(interface: &str) -> String {
-    format!("/run/amneziawg/{interface}.sock")
-}
-
-fn has_link(interface: &str) -> bool {
-    Command::new("ip")
-        .args(["link", "show", interface])
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-        .unwrap()
-        .success()
-}
-
-/// Hides a directory of the system behind an empty one that we may write to,
-/// with links to what was in it. Only for the namespace of the test.
-fn make_writable(directory: &str) {
-    let copy = std::env::temp_dir().join(format!("awg-test-{}", std::process::id()));
-    std::fs::create_dir_all(&copy).unwrap();
-    let copy = copy.to_str().unwrap();
-    run("mount", &["-t", "tmpfs", "tmpfs", copy]);
-    let old = format!("{copy}/.old");
-    std::fs::create_dir(&old).unwrap();
-    run("mount", &["--rbind", directory, &old]);
-    for entry in std::fs::read_dir(&old).unwrap() {
-        let name = entry.unwrap().file_name().into_string().unwrap();
-        let target = format!("{directory}/.old/{name}");
-        std::os::unix::fs::symlink(target, format!("{copy}/{name}")).unwrap();
-    }
-    run("mount", &["--rbind", copy, directory]);
-}
-
-/// Prepares the namespace; `false` in the process outside of it.
-fn enter(name: &str) -> bool {
-    let inside = in_namespace(name);
-    if inside {
-        make_writable("/run");
-    }
-    inside
-}
-
-fn new_keys() -> (String, String) {
-    let private = run("awg", &["genkey"]).trim().to_owned();
-    let mut child = Command::new("awg")
-        .arg("pubkey")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .spawn()
-        .unwrap();
-    child.stdin.take().unwrap().write_all(private.as_bytes()).unwrap();
-    let public = String::from_utf8(child.wait_with_output().unwrap().stdout).unwrap();
-    (private, public.trim().to_owned())
-}
-
-fn write(name: &str, text: &str) -> String {
-    let path = format!("/run/{name}");
-    std::fs::write(&path, text).unwrap();
-    path
-}
 
 fn foreground(interface: &str) -> Child {
     let child = Command::new(DAEMON).args(["-f", interface]).spawn().unwrap();
@@ -94,7 +21,7 @@ fn foreground(interface: &str) -> Child {
 
 #[test]
 fn awg_configures_the_daemon() {
-    if !enter("awg_configures_the_daemon") {
+    if !enter("daemon::awg_configures_the_daemon") {
         return;
     }
     // Returns while the daemon goes on, and does not keep our output open.
@@ -139,7 +66,7 @@ fn awg_configures_the_daemon() {
 
 #[test]
 fn ends_of_the_daemon() {
-    if !enter("ends_of_the_daemon") {
+    if !enter("daemon::ends_of_the_daemon") {
         return;
     }
     let ends_after = |what: &str, act: &dyn Fn(&Child)| {
@@ -182,7 +109,7 @@ fn ends_of_the_daemon() {
 
 #[test]
 fn requests_over_the_socket() {
-    if !enter("requests_over_the_socket") {
+    if !enter("daemon::requests_over_the_socket") {
         return;
     }
     let mut child = foreground("awg0");
@@ -217,7 +144,7 @@ fn requests_over_the_socket() {
 /// namespace, and `syncconf` does not disturb a transfer.
 #[test]
 fn awg_quick_and_syncconf_during_a_transfer() {
-    if !enter("awg_quick_and_syncconf_during_a_transfer") {
+    if !enter("daemon::awg_quick_and_syncconf_during_a_transfer") {
         return;
     }
     // Without the kernel module it takes the daemon, like on the server.
