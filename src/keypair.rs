@@ -162,6 +162,17 @@ impl<P> IndexTable<P> {
         }
     }
 
+    pub fn is_empty(&self) -> bool {
+        self.0.read().unwrap().is_empty()
+    }
+
+    /// The peer behind an index of either kind.
+    pub fn peer(&self, index: u32) -> Option<Arc<P>> {
+        let table = self.0.read().unwrap();
+        let (IndexEntry::Handshake(peer) | IndexEntry::Keypair(peer, _)) = table.get(&index)?;
+        Some(peer.clone())
+    }
+
     pub fn handshake(&self, index: u32) -> Option<Arc<P>> {
         match self.0.read().unwrap().get(&index)? {
             IndexEntry::Handshake(peer) => Some(peer.clone()),
