@@ -400,6 +400,8 @@ struct Attacker<'a> {
     pair: &'a Pair,
     socket: UdpSocket,
     old: Vec<Vec<u8>>,
+    /// A counter near the end is the last one of its session, so these come late.
+    may_end_sessions: bool,
 }
 
 fn change_some_bytes(message: &mut [u8], from: usize) {
@@ -475,9 +477,9 @@ impl Attacker<'_> {
         let mut packet =
             crate::packet::OutPacket::new([vec![0; headroom], content].concat(), headroom);
         let next = keypair.send_counter.fetch_add(1, Ordering::Relaxed);
-        packet.counter = match random_below(2000) {
-            0 => u64::MAX - u64::from(random_below(1 << 14)),
-            1..200 => next.saturating_sub(u64::from(random_below(10_000))),
+        packet.counter = match random_below(200) {
+            0 if self.may_end_sessions => u64::MAX - u64::from(random_below(1 << 14)),
+            1..20 => next.saturating_sub(u64::from(random_below(10_000))),
             _ => next,
         };
         let window = packet.wire_size(&config) + random_below(200) as usize;
@@ -512,6 +514,7 @@ impl Attacker<'_> {
 /// Longer with `mise run fuzz`.
 #[test]
 fn a_malicious_peer() {
+    const PACKETS: usize = 20_000;
     static PANICS: AtomicUsize = AtomicUsize::new(0);
     let show = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
@@ -532,15 +535,16 @@ fn a_malicious_peer() {
     let mut sent = 0;
     let mut delivered = 0;
     for parameters in parameters.iter().cycle() {
-        if start.elapsed() > Duration::from_secs(seconds) && sent > 0 {
+        if start.elapsed() > Duration::from_secs(seconds) && sent >= 2 * PACKETS {
             break;
         }
         let pair = &Pair::new(parameters, parameters);
         assert!(pair.ping(0));
         let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
-        let mut attacker = Attacker { pair, socket, old: Vec::new() };
+        let mut attacker = Attacker { pair, socket, old: Vec::new(), may_end_sessions: false };
         let [from, to] = &pair.0;
-        for n in 0..20_000 {
+        for n in 0..PACKETS {
+            attacker.may_end_sessions = n > PACKETS * 9 / 10;
             attacker.attack();
             sent += 1;
             if n % 50 == 0 {
@@ -560,6 +564,7 @@ fn a_malicious_peer() {
             }
         }
         to.device.under_load_until.store(0, Ordering::Relaxed);
+        from.device.send_initiation(&from.peer(), false);
         let works = || pair.ping(0) && pair.ping(1);
         assert!(works() || works(), "no traffic after the attack");
         assert_eq!(PANICS.load(Ordering::SeqCst), 0);
