@@ -3,8 +3,8 @@
 use blake2::digest::consts::U16;
 use blake2::digest::{Digest, KeyInit, Mac};
 use blake2::{Blake2s256, Blake2sMac};
-use chacha20::ChaCha20;
 use chacha20::cipher::{KeyIvInit, StreamCipher};
+use chacha20::{ChaCha20, R20, hchacha};
 use rand::Rng;
 use ring::aead;
 use zeroize::Zeroize;
@@ -167,6 +167,11 @@ impl Aead {
         data.len() >= TAG_SIZE
             && self.0.open_in_place(Self::nonce(counter), aead::Aad::from(aad), data).is_ok()
     }
+}
+
+/// The key XChaCha20 derives from the first 16 bytes of its nonce.
+pub fn hchacha20(key: &Key, nonce: &[u8; 16]) -> Key {
+    hchacha::<R20>(&(*key).into(), &(*nonce).into()).into()
 }
 
 /// Key stream of the header protection for one packet.

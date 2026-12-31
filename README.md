@@ -5,7 +5,7 @@ the userspace AmneziaWG daemon, for Linux. It is not affiliated with or endorsed
 by Amnezia or the WireGuard project.
 
 **Work in progress: the daemon does not run yet.** Ported so far: the
-cryptographic primitives, the replay window, the handshake rate limiter, allowed
+cryptographic primitives, the Noise handshake, cookies, the replay window, the handshake rate limiter, allowed
 IPs, signature packets and relay paths. The code has not been audited.
 
 Based on amneziawg-go v3.1.20261221.
