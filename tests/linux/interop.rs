@@ -8,17 +8,17 @@ use std::path::Path;
 use std::process::Command;
 use std::time::Duration;
 
-const ON_THE_SERVER: &str = "v3.1.20260814";
-const LATEST: &str = "v3.1.20261221";
+pub const ON_THE_SERVER: &str = "v3.1.20260814";
+pub const LATEST: &str = "v3.1.20261221";
 const SIZE: usize = 20 << 20;
 
 /// As on the server, except for the keys.
-const SERVER: &str = "S1 = 77\nS2 = 33\nS3 = 45\nS4 = 12\nH1 = 1\nH2 = 2\nH3 = 3\nH4 = 4\n\
+pub const SERVER: &str = "S1 = 77\nS2 = 33\nS3 = 45\nS4 = 12\nH1 = 1\nH2 = 2\nH3 = 3\nH4 = 4\n\
     ContentPaddingAddition = 10-100\nRekeyAfterTime = 100-120\nRekeyTimeout = 3-7\n\
     RejectAfterTime = 150-180\nKeepaliveTimeout = 5-15\nMaxHandshakeAttempts = 15-20\n\
     RandomTrailers = on\nDisableCookies = on\n";
 /// Only a client sends these.
-const CLIENT: &str = "Jc = 5\nJmin = 40\nJmax = 90\nI1 = <b 0xc0ffee><r 40><t><rc 9><rd 4>\n";
+pub const CLIENT: &str = "Jc = 5\nJmin = 40\nJmax = 90\nI1 = <b 0xc0ffee><r 40><t><rc 9><rd 4>\n";
 /// Sessions of seconds, and ranges of headers.
 const FAST: &str = "S1 = 15\nS2 = 18\nS3 = 20\nS4 = 25\nH1 = 123456-123500\nH2 = 67543-67550\n\
     H3 = 123123-123200\nH4 = 32345-32350\nRekeyAfterTime = 2-3\nRekeyTimeout = 1-2\n\

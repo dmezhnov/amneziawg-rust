@@ -19,8 +19,8 @@ const interop = await Bun.$`mise run interop`.nothrow();
 process.exit(own.exitCode || interop.exitCode);
 '''
 
-[tasks.interop]
-description = "Test the daemon against amneziawg-go, which is built from its source first"
+[tasks.originals]
+description = "Build the versions of amneziawg-go that the daemon is compared with"
 dir = "{{config_root}}"
 shell = "bun -e"
 run = '''
@@ -39,7 +39,48 @@ for (const [tag, commit] of Object.entries(versions)) {
   if (got !== commit) throw new Error(`${tag} is ${got}, not ${commit}`);
   await Bun.$`go build -o ${binary} .`.cwd(source).env({ ...Bun.env, CGO_ENABLED: "0", GOTOOLCHAIN: "local" });
 }
-const test = await Bun.$`cargo test --locked --test linux interop -- --ignored`.env({ ...Bun.env, AWG_GO_DIRECTORY: root }).nothrow();
+'''
+
+[tasks.interop]
+description = "Test the daemon against amneziawg-go, which is built from its source first"
+dir = "{{config_root}}"
+shell = "bun -e"
+run = '''
+await Bun.$`mise run originals`;
+const env = { ...Bun.env, AWG_GO_DIRECTORY: process.cwd() + "/target/interop" };
+const test = await Bun.$`cargo test --locked --test linux interop -- --ignored`.env(env).nothrow();
+process.exit(test.exitCode);
+'''
+
+[tasks.static]
+description = "Build the static binary for a server, target/x86_64-unknown-linux-musl/release/amneziawg-rust"
+dir = "{{config_root}}"
+shell = "bun -e"
+run = '''
+const env = { CC_x86_64_unknown_linux_musl: "gcc", ...Bun.env };
+const build = await Bun.$`cargo build --locked --release --target x86_64-unknown-linux-musl`.env(env).nothrow();
+process.exit(build.exitCode);
+'''
+
+[tasks.bench]
+description = "Measure the static binary beside amneziawg-go: speed, processor time, memory (minutes, 12 processors)"
+usage = '''
+flag "--rounds <n>" default="3" help="How often each daemon is measured, in turns"
+flag "--only-many" help="Only the part with 16 clients"
+'''
+dir = "{{config_root}}"
+shell = "bun -e"
+run = '''
+await Bun.$`mise run originals`;
+await Bun.$`mise run static`;
+const env = {
+  ...Bun.env,
+  AWG_GO_DIRECTORY: process.cwd() + "/target/interop",
+  AWG_BENCH_DAEMON: process.cwd() + "/target/x86_64-unknown-linux-musl/release/amneziawg-rust",
+  AWG_BENCH_ROUNDS: Bun.env.usage_rounds,
+  AWG_BENCH_ONLY_MANY: Bun.env.usage_only_many ?? "false",
+};
+const test = await Bun.$`cargo test --locked --test linux bench -- --ignored --nocapture`.env(env).nothrow();
 process.exit(test.exitCode);
 '''
 
