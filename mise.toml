@@ -1,0 +1,35 @@
+[tools]
+bun = "1.4.4"
+
+[tools.rust]
+version = "1.101.0"
+profile = "minimal"
+components = "clippy,rustfmt"
+targets = "x86_64-unknown-linux-musl"
+postinstall = { run = "cargo fetch --locked --manifest-path \"{{config_root}}/Cargo.toml\"", when = "always" }
+
+[tasks.test]
+description = "Run all tests"
+dir = "{{config_root}}"
+shell = "bun -e"
+run = '''
+process.exit((await Bun.$`cargo test --locked`.nothrow()).exitCode);
+'''
+
+[tasks.lint]
+description = "Run all linters: clippy with warnings as errors, and the format check"
+dir = "{{config_root}}"
+shell = "bun -e"
+run = '''
+const clippy = await Bun.$`cargo clippy --locked --all-targets -- -D warnings`.nothrow();
+const format = await Bun.$`cargo fmt --check`.nothrow();
+process.exit(clippy.exitCode || format.exitCode);
+'''
+
+[tasks.format]
+description = "Format the code"
+dir = "{{config_root}}"
+shell = "bun -e"
+run = '''
+process.exit((await Bun.$`cargo fmt`.nothrow()).exitCode);
+'''

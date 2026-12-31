@@ -1,0 +1,24 @@
+[package]
+name = "amneziawg-rust"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+description = "Unofficial Rust port of amneziawg-go, the userspace AmneziaWG daemon for Linux"
+repository = "https://github.com/dmezhnov/amneziawg-rust"
+publish = false
+
+[lib]
+name = "amneziawg"
+
+[profile.release]
+lto = "fat"
+codegen-units = 1
+
+[dependencies]
+blake2 = "=0.11.0"
+chacha20 = "=0.10.2"
+libc = "=0.2.192"
+rand = "=0.10.5"
+ring = "=0.17.14"
+x25519-dalek = "=3.0.0"
+zeroize = "=1.9.2"
