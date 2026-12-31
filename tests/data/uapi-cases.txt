@@ -1,0 +1,209 @@
+## empty
+## everything
+private_key=1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f
+listen_port=55555
+fwmark=51820
+jc=4
+jmin=10
+jmax=50
+s1=20
+s2=21
+s3=22
+s4=12
+h1=100-200
+h2=300-400
+h3=500
+h4=600-4294967295
+i1=<b 0x01ff><r 16><t>
+i3=<rc 3> and <rd 4>
+i5=no tags
+header_protection_key=a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7
+content_padding_addition=0-32
+rekey_after_time=100-120
+rekey_timeout=4-6
+reject_after_time=180
+keepalive_timeout=8-12
+max_handshake_attempts=10-20
+random_trailers=true
+disable_cookies=1
+replace_peers=true
+public_key=a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7
+preshared_key=1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f
+endpoint=192.0.2.1:51820
+persistent_keepalive_interval=20-30
+replace_allowed_ips=true
+allowed_ip=10.0.0.2/32
+allowed_ip=2001:db8::5/64
+allowed_ip=10.1.2.3/16
+protocol_version=1
+relay_key=1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f
+relay_path=0102FF
+## zeroes
+private_key=0000000000000000000000000000000000000000000000000000000000000000
+listen_port=0
+fwmark=0
+jc=0
+h1=0
+rekey_timeout=0
+header_protection_key=0000000000000000000000000000000000000000000000000000000000000000
+## last value wins
+jc=1
+jc=2
+private_key=1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f
+private_key=a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7
+## IPv6 endpoint
+public_key=a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7
+endpoint=[2001:db8::1]:443
+## minimal peer
+public_key=a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7
+## replace after add
+public_key=a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7
+allowed_ip=10.0.0.1/32
+replace_allowed_ips=true
+allowed_ip=10.0.0.2/32
+## remove an address
+public_key=a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7
+allowed_ip=10.0.0.1/32
+allowed_ip=10.0.0.2/32
+allowed_ip=-10.0.0.1/32
+## remove an unknown peer
+public_key=a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7
+remove=true
+## lines after remove
+public_key=a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7
+remove=true
+allowed_ip=10.0.0.1/32
+## update an unknown peer
+public_key=a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7
+update_only=true
+allowed_ip=10.0.0.1/32
+preshared_key=1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f
+## relay path without key
+public_key=a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7
+relay_path=0102
+## empty relay path
+public_key=a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7
+relay_key=1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f
+relay_path=
+## swapped headers
+h1=2
+h2=1
+## junk sizes in reverse order
+jmax=9
+jmin=5
+## boolean 1
+random_trailers=1
+## boolean t
+random_trailers=t
+## boolean TRUE
+random_trailers=TRUE
+## boolean True
+random_trailers=True
+## boolean 0
+random_trailers=0
+## boolean f
+random_trailers=f
+## boolean False
+random_trailers=False
+## no equals sign
+jc
+## unknown key
+nope=1
+## peer key before a peer
+endpoint=1.2.3.4:5
+## device key after a peer
+public_key=a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7
+jc=1
+## short private key
+private_key=00
+## bad hex
+private_key=zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz
+## short public key
+public_key=00
+## port too big
+listen_port=65536
+## negative port
+listen_port=-1
+## port with plus
+listen_port=+1
+## fwmark too big
+fwmark=4294967296
+## fwmark in hex
+fwmark=0x10
+## replace_peers false
+replace_peers=false
+## jmin above jmax
+jmin=5
+jmax=4
+## jmin without jmax
+jmin=5
+## jc not a number
+jc=x
+## jc empty
+jc=
+## s1 too big
+s1=65536
+## headers overlap
+h1=5-10
+h2=10-20
+## header equals a default
+h1=4
+## reversed range
+h1=20-10
+## range of three
+h1=1-2-3
+## header protection without padding
+header_protection_key=a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7
+## header protection with short s4
+header_protection_key=a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7
+s1=12
+s2=12
+s3=12
+s4=11
+## short header protection key
+header_protection_key=00
+## unknown tag
+i1=<x 1>
+## open tag
+i1=<r 1
+## bad boolean
+random_trailers=yes
+## bad timing
+rekey_timeout=5s
+## bad preshared key
+public_key=a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7
+preshared_key=1
+## endpoint without port
+public_key=a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7
+endpoint=1.2.3.4
+## endpoint with a name
+public_key=a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7
+endpoint=example.com:1
+## remove false
+public_key=a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7
+remove=false
+## update_only false
+public_key=a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7
+update_only=0
+## address without length
+public_key=a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7
+allowed_ip=10.0.0.1
+## length too big
+public_key=a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7
+allowed_ip=10.0.0.1/33
+## bad keepalive
+public_key=a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7
+persistent_keepalive_interval=off
+## protocol version 2
+public_key=a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7
+protocol_version=2
+## long relay path
+public_key=a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7
+relay_path=0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+## odd relay path
+public_key=a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7
+relay_path=012
+## bad line after remove
+public_key=a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7
+remove=true
+allowed_ip=x

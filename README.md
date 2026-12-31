@@ -6,7 +6,8 @@ by Amnezia or the WireGuard project.
 
 **Work in progress: the daemon does not run yet.** Ported so far: the
 cryptographic primitives, the Noise handshake, cookies, the replay window, the handshake rate limiter, allowed
-IPs, signature packets and relay paths. The code has not been audited.
+IPs, signature packets, relay paths, the configuration and the text of the
+control protocol. The code has not been audited.
 
 Based on amneziawg-go v3.1.20261221.
 

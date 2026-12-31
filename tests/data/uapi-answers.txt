@@ -1,0 +1,341 @@
+## empty
+errno=0
+h1=1
+h2=2
+h3=3
+h4=4
+random_trailers=0
+disable_cookies=0
+## everything
+errno=0
+private_key=181f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f5f
+listen_port=55555
+fwmark=51820
+jc=4
+jmin=10
+jmax=50
+s1=20
+s2=21
+s3=22
+s4=12
+h1=100-200
+h2=300-400
+h3=500
+h4=600-4294967295
+i1=<b 0x01ff><r 16><t>
+i3=<rc 3> and <rd 4>
+header_protection_key=a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7
+content_padding_addition=0-32
+rekey_after_time=100-120
+rekey_timeout=4-6
+reject_after_time=180
+keepalive_timeout=8-12
+max_handshake_attempts=10-20
+random_trailers=1
+disable_cookies=1
+public_key=a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7
+preshared_key=1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f
+protocol_version=1
+endpoint=192.0.2.1:51820
+last_handshake_time_sec=0
+last_handshake_time_nsec=0
+tx_bytes=0
+rx_bytes=0
+persistent_keepalive_interval=20-30
+relay_key=1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f
+relay_path=0102ff
+allowed_ip=10.0.0.2/32
+allowed_ip=2001:db8::/64
+allowed_ip=10.1.0.0/16
+## zeroes
+errno=0
+h2=2
+h3=3
+h4=4
+random_trailers=0
+disable_cookies=0
+## last value wins
+errno=0
+private_key=a0a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a767
+jc=2
+h1=1
+h2=2
+h3=3
+h4=4
+random_trailers=0
+disable_cookies=0
+## IPv6 endpoint
+errno=0
+h1=1
+h2=2
+h3=3
+h4=4
+random_trailers=0
+disable_cookies=0
+public_key=a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7
+preshared_key=0000000000000000000000000000000000000000000000000000000000000000
+protocol_version=1
+endpoint=[2001:db8::1]:443
+last_handshake_time_sec=0
+last_handshake_time_nsec=0
+tx_bytes=0
+rx_bytes=0
+## minimal peer
+errno=0
+h1=1
+h2=2
+h3=3
+h4=4
+random_trailers=0
+disable_cookies=0
+public_key=a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7
+preshared_key=0000000000000000000000000000000000000000000000000000000000000000
+protocol_version=1
+last_handshake_time_sec=0
+last_handshake_time_nsec=0
+tx_bytes=0
+rx_bytes=0
+## replace after add
+errno=0
+h1=1
+h2=2
+h3=3
+h4=4
+random_trailers=0
+disable_cookies=0
+public_key=a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7
+preshared_key=0000000000000000000000000000000000000000000000000000000000000000
+protocol_version=1
+last_handshake_time_sec=0
+last_handshake_time_nsec=0
+tx_bytes=0
+rx_bytes=0
+allowed_ip=10.0.0.2/32
+## remove an address
+errno=0
+h1=1
+h2=2
+h3=3
+h4=4
+random_trailers=0
+disable_cookies=0
+public_key=a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7
+preshared_key=0000000000000000000000000000000000000000000000000000000000000000
+protocol_version=1
+last_handshake_time_sec=0
+last_handshake_time_nsec=0
+tx_bytes=0
+rx_bytes=0
+allowed_ip=10.0.0.2/32
+## remove an unknown peer
+errno=0
+h1=1
+h2=2
+h3=3
+h4=4
+random_trailers=0
+disable_cookies=0
+## lines after remove
+errno=0
+h1=1
+h2=2
+h3=3
+h4=4
+random_trailers=0
+disable_cookies=0
+## update an unknown peer
+errno=0
+h1=1
+h2=2
+h3=3
+h4=4
+random_trailers=0
+disable_cookies=0
+## relay path without key
+errno=0
+h1=1
+h2=2
+h3=3
+h4=4
+random_trailers=0
+disable_cookies=0
+public_key=a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7
+preshared_key=0000000000000000000000000000000000000000000000000000000000000000
+protocol_version=1
+last_handshake_time_sec=0
+last_handshake_time_nsec=0
+tx_bytes=0
+rx_bytes=0
+relay_path=0102
+## empty relay path
+errno=0
+h1=1
+h2=2
+h3=3
+h4=4
+random_trailers=0
+disable_cookies=0
+public_key=a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7
+preshared_key=0000000000000000000000000000000000000000000000000000000000000000
+protocol_version=1
+last_handshake_time_sec=0
+last_handshake_time_nsec=0
+tx_bytes=0
+rx_bytes=0
+relay_key=1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f
+## swapped headers
+errno=0
+h1=2
+h2=1
+h3=3
+h4=4
+random_trailers=0
+disable_cookies=0
+## junk sizes in reverse order
+errno=0
+jmin=5
+jmax=9
+h1=1
+h2=2
+h3=3
+h4=4
+random_trailers=0
+disable_cookies=0
+## boolean 1
+errno=0
+h1=1
+h2=2
+h3=3
+h4=4
+random_trailers=1
+disable_cookies=0
+## boolean t
+errno=0
+h1=1
+h2=2
+h3=3
+h4=4
+random_trailers=1
+disable_cookies=0
+## boolean TRUE
+errno=0
+h1=1
+h2=2
+h3=3
+h4=4
+random_trailers=1
+disable_cookies=0
+## boolean True
+errno=0
+h1=1
+h2=2
+h3=3
+h4=4
+random_trailers=1
+disable_cookies=0
+## boolean 0
+errno=0
+h1=1
+h2=2
+h3=3
+h4=4
+random_trailers=0
+disable_cookies=0
+## boolean f
+errno=0
+h1=1
+h2=2
+h3=3
+h4=4
+random_trailers=0
+disable_cookies=0
+## boolean False
+errno=0
+h1=1
+h2=2
+h3=3
+h4=4
+random_trailers=0
+disable_cookies=0
+## no equals sign
+errno=-71
+## unknown key
+errno=-22
+## peer key before a peer
+errno=-22
+## device key after a peer
+errno=-22
+## short private key
+errno=-22
+## bad hex
+errno=-22
+## short public key
+errno=-22
+## port too big
+errno=-22
+## negative port
+errno=-22
+## port with plus
+errno=-22
+## fwmark too big
+errno=-22
+## fwmark in hex
+errno=-22
+## replace_peers false
+errno=-22
+## jmin above jmax
+errno=-22
+## jmin without jmax
+errno=-22
+## jc not a number
+errno=-22
+## jc empty
+errno=-22
+## s1 too big
+errno=-22
+## headers overlap
+errno=-22
+## header equals a default
+errno=-22
+## reversed range
+errno=-22
+## range of three
+errno=-22
+## header protection without padding
+errno=-22
+## header protection with short s4
+errno=-22
+## short header protection key
+errno=-22
+## unknown tag
+errno=-22
+## open tag
+errno=-22
+## bad boolean
+errno=-22
+## bad timing
+errno=-22
+## bad preshared key
+errno=-22
+## endpoint without port
+errno=-22
+## endpoint with a name
+errno=-22
+## remove false
+errno=-22
+## update_only false
+errno=-22
+## address without length
+errno=-22
+## length too big
+errno=-22
+## bad keepalive
+errno=-22
+## protocol version 2
+errno=-22
+## long relay path
+errno=-22
+## odd relay path
+errno=-22
+## bad line after remove
+errno=-22
