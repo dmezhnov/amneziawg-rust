@@ -163,6 +163,9 @@ impl Pair {
         let address = |action, ip: &str| {
             client.run("ip", &["address", action, &format!("{ip}/24"), "dev", "cable"])
         };
+        // Else the second address goes together with the first one; systems differ.
+        let keep = "echo 1 > /proc/sys/net/ipv4/conf/cable/promote_secondaries";
+        client.run("sh", &["-c", keep]);
         address("add", "192.168.7.9");
         address("delete", client.outside);
         assert_nothing_lost(&client.ping(server, "20"));
