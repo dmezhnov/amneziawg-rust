@@ -62,6 +62,7 @@ impl Device {
                         "{peer} - Handshake did not complete, retrying (try {})",
                         u64::from(attempts) + 2
                     ));
+                    peer.forget_source();
                     self.send_initiation(peer, true);
                 }
             }
@@ -75,6 +76,7 @@ impl Device {
                 self.log.verbose(format_args!(
                     "{peer} - Retrying handshake because we stopped hearing back"
                 ));
+                peer.forget_source();
                 self.send_initiation(peer, false);
             }
             Timer::ZeroKeyMaterial => {

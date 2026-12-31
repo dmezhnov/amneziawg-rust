@@ -16,19 +16,21 @@ use crate::noise::Identity;
 use crate::peer::{InBatch, OutBatch, Peer};
 use crate::queue::{InFlight, Job, WorkQueue};
 use crate::ratelimiter::Ratelimiter;
+use crate::route::Routes;
 use crate::timers::Clock;
-use crate::tun::Tun;
+use crate::tun::{Event, Tun};
 use crate::uapi::{AllowedIpChange, DeviceStatus, Error, PeerChange, PeerStatus, SetRequest};
-use crate::udp::{Bind, Endpoint};
+use crate::udp::{Bind, Endpoint, Source};
 use receive::HandshakeMessage;
 use std::collections::HashMap;
 use std::io;
+use std::net::{IpAddr, SocketAddr};
 use std::sync::atomic::{AtomicU8, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, RwLock};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
-const DEFAULT_MTU: usize = 1420;
+pub const DEFAULT_MTU: usize = 1420;
 const MAX_MTU: usize = 65535 - crate::noise::MESSAGE_TRANSPORT_SIZE;
 const MAX_PEERS: usize = 1 << 16;
 
@@ -95,6 +97,8 @@ pub struct Device {
     /// On the clock; handshakes need a cookie until then.
     under_load_until: AtomicU64,
     clock: Clock,
+    /// `None` when the system does not tell.
+    routes: Option<Routes>,
     threads: Mutex<Vec<JoinHandle<()>>>,
     failed: Mutex<bool>,
     failed_changed: Condvar,
@@ -107,6 +111,9 @@ impl Device {
             log.error(format_args!("Trouble determining MTU, assuming default: {e}"));
             DEFAULT_MTU
         });
+        let routes = Routes::new()
+            .inspect_err(|e| log.error(format_args!("Changes of the routes are not seen: {e}")))
+            .ok();
         let device = Arc::new(Self {
             log,
             tun,
@@ -128,6 +135,7 @@ impl Device {
             ratelimiter: Ratelimiter::default(),
             under_load_until: AtomicU64::new(0),
             clock: Clock::default(),
+            routes,
             threads: Mutex::default(),
             failed: Mutex::default(),
             failed_changed: Condvar::new(),
@@ -152,6 +160,10 @@ impl Device {
         }
         threads.push(self.spawn("timers", Self::run_timers)?);
         threads.push(self.spawn("tun-reader", Self::run_tun_reader)?);
+        threads.push(self.spawn("routes", Self::run_routes)?);
+        let device = self.clone();
+        let events = std::thread::Builder::new().name("tun-events".into());
+        threads.push(events.spawn(move || device.run_tun_events())?);
         Ok(())
     }
 
@@ -160,6 +172,51 @@ impl Device {
             match job {
                 CryptoJob::Seal(peer, job) => self.seal_and_send(&peer, &job),
                 CryptoJob::Open(peer, job) => self.open_and_deliver(&peer, &job),
+            }
+        }
+    }
+
+    /// The device follows its interface.
+    fn run_tun_events(self: &Arc<Self>) {
+        while let Some(event) = self.tun.next_event() {
+            match event {
+                // The reason of a failure is in the log.
+                Event::Up => _ = self.up(),
+                Event::Down => self.down(),
+                Event::Mtu(mtu) => self.set_mtu(mtu),
+            }
+        }
+        self.fail();
+    }
+
+    /// Forgets our side of the path to a peer when the system would now use
+    /// another one.
+    fn run_routes(&self) {
+        let Some(routes) = &self.routes else { return };
+        loop {
+            match routes.wait() {
+                Ok(true) => {}
+                Ok(false) => return,
+                Err(e) => {
+                    self.log.error(format_args!("Changes of the routes are no longer seen: {e}"));
+                    return;
+                }
+            }
+            let mark = self.net.read().unwrap().mark;
+            for peer in self.all_peers() {
+                let endpoint = *peer.endpoint.lock().unwrap();
+                let Some(Endpoint { addr: SocketAddr::V4(to), source: Some(source) }) = endpoint
+                else {
+                    continue;
+                };
+                let Source { ip: IpAddr::V4(from), interface } = source else { continue };
+                // Without an answer everything stays as it is.
+                if routes.interface(*to.ip(), from, mark).is_ok_and(|now| now != interface) {
+                    let mut current = peer.endpoint.lock().unwrap();
+                    if *current == endpoint {
+                        *current = Some(SocketAddr::V4(to).into());
+                    }
+                }
             }
         }
     }
@@ -245,6 +302,17 @@ impl Device {
 
     /// Ends all threads. Not to be called from one of them.
     pub fn close(&self) {
+        self.shut_down();
+        // Without the locks: a thread may wait for them before it ends.
+        for thread in self.threads.lock().unwrap().drain(..) {
+            if thread.join().is_err() {
+                self.log.error("A thread has panicked");
+            }
+        }
+        self.fail();
+    }
+
+    fn shut_down(&self) {
         let _state = self.state.lock().unwrap();
         let _set = self.set_lock.lock().unwrap();
         if self.state() == State::Closed {
@@ -258,13 +326,9 @@ impl Device {
         self.crypto_jobs.close();
         self.handshakes.close();
         self.clock.wake();
-        for thread in std::mem::take(&mut *self.threads.lock().unwrap()) {
-            if thread.join().is_err() {
-                self.log.error("A thread has panicked");
-            }
+        if let Some(routes) = &self.routes {
+            routes.close();
         }
-        self.fail();
-        self.log.verbose("Device closed");
     }
 
     /// The device cannot go on; the owner should close it.
@@ -310,6 +374,7 @@ impl Device {
         net.port = bind.port;
         net.bind = Some(bind.clone());
         drop(net);
+        self.forget_sources();
         for family in bind.families() {
             let (device, bind) = (self.clone(), bind.clone());
             let thread = std::thread::Builder::new().name(format!("udp-{family:?}"));
@@ -332,9 +397,18 @@ impl Device {
     }
 
     fn set_mark(&self, mark: u32) -> io::Result<()> {
-        let mut net = self.net.write().unwrap();
-        net.mark = mark;
-        net.bind.as_ref().map_or(Ok(()), |bind| bind.set_mark(mark))
+        {
+            let mut net = self.net.write().unwrap();
+            net.mark = mark;
+            net.bind.as_ref().map_or(Ok(()), |bind| bind.set_mark(mark))?;
+        }
+        self.forget_sources();
+        Ok(())
+    }
+
+    /// The system chooses our side of the paths again.
+    fn forget_sources(&self) {
+        self.all_peers().iter().for_each(|peer| peer.forget_source());
     }
 
     fn set_private_key(&self, private: Key) {
@@ -453,7 +527,7 @@ impl Device {
             peer.handshake.lock().unwrap().set_preshared_key(key);
         }
         if let Some(addr) = change.endpoint {
-            *peer.endpoint.lock().unwrap() = Some(Endpoint { addr });
+            *peer.endpoint.lock().unwrap() = Some(addr.into());
         }
         let mut turned_on = false;
         if let Some(interval) = change.persistent_keepalive {

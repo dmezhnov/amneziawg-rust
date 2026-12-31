@@ -101,6 +101,13 @@ impl Peer {
         self.window.store(DEFAULT_WINDOW, Ordering::Relaxed);
         *self.endpoint.lock().unwrap() = Some(endpoint);
     }
+
+    /// Our address may be the reason why nothing gets through.
+    pub fn forget_source(&self) {
+        if let Some(endpoint) = &mut *self.endpoint.lock().unwrap() {
+            endpoint.source = None;
+        }
+    }
 }
 
 /// `peer(AbCd…WxYz)`: the ends of the key in base64.

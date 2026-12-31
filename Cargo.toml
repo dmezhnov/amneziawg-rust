@@ -14,6 +14,13 @@ name = "amneziawg"
 lto = "fat"
 codegen-units = 1
 
+# The tests push a lot of data; the overflow checks stay on.
+[profile.test]
+opt-level = 2
+
+[profile.dev]
+opt-level = 2
+
 [dependencies]
 blake2 = "=0.11.0"
 chacha20 = { version = "=0.10.2", features = ["xchacha"] }

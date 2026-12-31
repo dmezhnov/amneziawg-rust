@@ -1,6 +1,6 @@
 //! From the network to the interface.
 
-use super::send::INLINE_BATCH;
+use super::send::{BATCH, INLINE_BATCH};
 use super::{CryptoJob, Device};
 use crate::allowed_ips::AddrField;
 use crate::config::MessageKind;
@@ -47,11 +47,18 @@ fn ip_length(content: &[u8]) -> Option<usize> {
 
 impl Device {
     pub(super) fn run_receiver(&self, bind: &Bind, family: Family) {
+        let mut receiver = match bind.receiver(family) {
+            Ok(receiver) => receiver,
+            Err(e) => {
+                self.log.error(format_args!("No {family:?} socket to receive from: {e}"));
+                return;
+            }
+        };
         let mut errors = 0;
         let mut datagrams = Vec::new();
         loop {
             self.incoming.wait_below(MAX_INCOMING);
-            match bind.receive(family, &mut datagrams) {
+            match receiver.receive(&mut datagrams) {
                 Ok(true) => errors = 0,
                 Ok(false) => return,
                 Err(e) => {
@@ -88,7 +95,10 @@ impl Device {
                 continue;
             }
             let packet = InPacket { buf, start, keypair, endpoint, counter, authentic: false };
-            match by_peer.iter_mut().find(|(p, _)| Arc::ptr_eq(p, &peer)) {
+            let has_room = |(p, list): &&mut (Arc<Peer>, Vec<InPacket>)| {
+                Arc::ptr_eq(p, &peer) && list.len() < BATCH
+            };
+            match by_peer.iter_mut().find(has_room) {
                 Some((_, list)) => list.push(packet),
                 None => by_peer.push((peer, vec![packet])),
             }

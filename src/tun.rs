@@ -1,16 +1,33 @@
 //! The network interface whose packets go through the tunnel.
 
+mod linux;
+
+pub use linux::LinuxTun;
 use std::io;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Event {
+    Up,
+    Down,
+    /// The new MTU.
+    Mtu(usize),
+}
 
 pub trait Tun: Send + Sync {
     /// Waits for packets and appends each as `headroom` free bytes and the packet.
-    /// Fails after [`Self::close`].
+    /// Fails after [`Self::close`] and when the interface is gone, both with
+    /// [`io::ErrorKind::BrokenPipe`]. With [`io::ErrorKind::InvalidData`] only one
+    /// packet is lost.
     fn read(&self, packets: &mut Vec<Vec<u8>>, headroom: usize) -> io::Result<()>;
 
     /// Hands IP packets over to the system.
     fn write(&self, packets: &[&[u8]]) -> io::Result<()>;
 
     fn mtu(&self) -> io::Result<usize>;
+
+    /// Waits for a change, the first time for the current state. `None` when the
+    /// interface is gone or closed.
+    fn next_event(&self) -> Option<Event>;
 
     fn close(&self);
 }
@@ -28,6 +45,7 @@ pub mod channel {
     #[derive(Default)]
     struct Outbound {
         packets: WorkQueue<Vec<u8>>,
+        events: WorkQueue<Event>,
         closed: AtomicBool,
     }
 
@@ -46,6 +64,11 @@ pub mod channel {
         /// Sends a packet into the tunnel.
         pub fn send(&self, packet: Vec<u8>) {
             self.outbound.packets.push(packet);
+        }
+
+        /// Reports a change of the interface.
+        pub fn change(&self, event: Event) {
+            self.outbound.events.push(event);
         }
 
         /// The next packet out of the tunnel.
@@ -84,9 +107,14 @@ pub mod channel {
             Ok(1420)
         }
 
+        fn next_event(&self) -> Option<Event> {
+            self.outbound.events.pop()
+        }
+
         fn close(&self) {
             self.outbound.closed.store(true, Ordering::SeqCst);
             self.outbound.packets.close();
+            self.outbound.events.close();
         }
     }
 }

@@ -4,7 +4,7 @@
 //! they get their counters and join the ordered queue of the peer; then any
 //! thread encrypts them, and they are sent in the order of that queue.
 
-use super::{CryptoJob, Device, Own, State};
+use super::{CryptoJob, Device, Own};
 use crate::allowed_ips::AddrField;
 use crate::config::{Config, MessageKind};
 use crate::crypto::{random_below, random_fill};
@@ -19,7 +19,8 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
-const BATCH: usize = 128;
+/// Packets that are encrypted or decrypted by one thread in one go.
+pub(super) const BATCH: usize = 128;
 /// Packets that wait for a session, per peer. The oldest are dropped.
 const MAX_STAGED: usize = 1024;
 /// The TUN reader stops while more packets than this are on their way out.
@@ -49,11 +50,14 @@ impl Device {
             packets.clear();
             let headroom = headroom(&self.config());
             if let Err(e) = self.tun.read(&mut packets, headroom) {
-                if self.state() != State::Closed {
-                    self.log.error(format_args!("Failed to read packet from TUN device: {e}"));
+                if e.kind() != io::ErrorKind::InvalidData {
+                    if e.kind() != io::ErrorKind::BrokenPipe {
+                        self.log.error(format_args!("Failed to read packet from TUN device: {e}"));
+                    }
+                    self.fail();
+                    return;
                 }
-                self.fail();
-                return;
+                self.log.verbose(format_args!("Dropped a packet from the TUN device: {e}"));
             }
             let mut by_peer: Vec<(Arc<Peer>, Vec<OutPacket>)> = Vec::new();
             for buf in packets.drain(..) {
